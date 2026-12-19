@@ -1,0 +1,60 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vande Kashee QR Scanner</title>
+  <script src="https://unpkg.com/html5-qrcode"></script>
+  <style>
+    body { font-family: Arial; text-align:center; padding:20px; }
+    h2 { color:#174ea6; }
+    #reader { width:100%; max-width:400px; margin:auto; }
+    #status { margin:20px; font-size:17px; }
+  </style>
+</head>
+<body>
+  <h2>Vande Kashee Attendance</h2>
+  <p>QR Code को कैमरे के सामने रखें</p>
+  <div id="reader"></div>
+  <div id="status">Camera शुरू हो रहा है...</div>
+
+<script>
+let scanner;
+let scanned = false;
+
+async function startScanner() {
+  try {
+    scanner = new Html5Qrcode("reader");
+    await scanner.start(
+      { facingMode: "environment" },
+      { fps: 10, qrbox: { width: 230, height: 230 } },
+      async (decodedText) => {
+        if (scanned) return;
+        scanned = true;
+        document.getElementById("status").innerText = "QR Scan सफल!";
+
+        await scanner.stop();
+
+        if (window.opener && !window.opener.closed) {
+          window.opener.postMessage({
+            type: "VK_QR_SCAN",
+            token: decodedText
+          }, "*");
+          document.getElementById("status").innerText =
+            "Scan सफल! Attendance पेज पर वापस जाएँ।";
+        } else {
+          document.getElementById("status").innerText =
+            "Attendance पेज से Scanner खोलें।";
+        }
+      }
+    );
+    document.getElementById("status").innerText = "Camera चालू है";
+  } catch (e) {
+    document.getElementById("status").innerText =
+      "Camera चालू नहीं हुआ: " + e;
+  }
+}
+startScanner();
+</script>
+</body>
+</html>
