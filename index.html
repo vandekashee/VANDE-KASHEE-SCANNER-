@@ -1,59 +1,158 @@
 
 <!DOCTYPE html>
-<html>
+<html lang="hi">
 <head>
+  <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Vande Kashee QR Scanner</title>
+
   <script src="https://unpkg.com/html5-qrcode"></script>
+
   <style>
-    body { font-family: Arial; text-align:center; padding:20px; }
-    h2 { color:#174ea6; }
-    #reader { width:100%; max-width:400px; margin:auto; }
-    #status { margin:20px; font-size:17px; }
+    body {
+      font-family: Arial, sans-serif;
+      text-align: center;
+      padding: 12px;
+      margin: 0;
+      background: #f4f6fa;
+    }
+
+    h2 { color: #174ea6; }
+
+    #reader {
+      width: 100%;
+      max-width: 500px;
+      margin: 15px auto;
+      background: white;
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
+    #status {
+      margin: 15px auto;
+      padding: 12px;
+      max-width: 450px;
+      background: white;
+      border-radius: 8px;
+      font-size: 16px;
+    }
+
+    button {
+      padding: 12px 20px;
+      background: #174ea6;
+      color: white;
+      border: 0;
+      border-radius: 8px;
+      font-size: 16px;
+    }
   </style>
 </head>
+
 <body>
   <h2>Vande Kashee Attendance</h2>
-  <p>QR Code को कैमरे के सामने रखें</p>
+  <p>लैपटॉप पर दिख रहे QR Code को कैमरे के बॉक्स में रखें।</p>
+
   <div id="reader"></div>
-  <div id="status">Camera शुरू हो रहा है...</div>
+  <div id="status">कैमरा शुरू हो रहा है...</div>
+  <button onclick="restartScanner()">Scanner दोबारा चालू करें</button>
 
 <script>
 let scanner;
 let scanned = false;
+let starting = false;
+
+function setStatus(message) {
+  document.getElementById("status").innerText = message;
+}
 
 async function startScanner() {
-  try {
-    scanner = new Html5Qrcode("reader");
-    await scanner.start(
-      { facingMode: "environment" },
-      { fps: 10, qrbox: { width: 230, height: 230 } },
-      async (decodedText) => {
-        if (scanned) return;
-        scanned = true;
-        document.getElementById("status").innerText = "QR Scan सफल!";
+  if (starting || scanned) return;
 
-        await scanner.stop();
+  starting = true;
+
+  try {
+    scanner = new Html5Qrcode("reader", {
+      verbose: false,
+      formatsToSupport: [
+        Html5QrcodeSupportedFormats.QR_CODE
+      ],
+      experimentalFeatures: {
+        useBarCodeDetectorIfSupported: true
+      }
+    });
+
+    let cameras = await Html5Qrcode.getCameras();
+
+    if (!cameras || cameras.length === 0) {
+      throw new Error("मोबाइल कैमरा नहीं मिला।");
+    }
+
+    let camera =
+      cameras.find(c => /back|rear|environment/i.test(c.label))
+      || cameras[cameras.length - 1];
+
+    setStatus("कैमरा चालू है। QR Code खोजा जा रहा है...");
+
+    await scanner.start(
+      camera.id,
+      {
+        fps: 20,
+        qrbox: function(width, height) {
+          let size = Math.floor(Math.min(width, height) * 0.80);
+          return { width: size, height: size };
+        },
+        aspectRatio: 1,
+        disableFlip: false
+      },
+      async function(decodedText) {
+        if (scanned) return;
+
+        scanned = true;
+        setStatus("QR Scan सफल! Attendance पेज पर भेज रहे हैं...");
+
+        try {
+          await scanner.stop();
+        } catch (e) {}
 
         if (window.opener && !window.opener.closed) {
           window.opener.postMessage({
             type: "VK_QR_SCAN",
             token: decodedText
           }, "*");
-          document.getElementById("status").innerText =
-            "Scan सफल! Attendance पेज पर वापस जाएँ।";
+
+          setStatus("Scan सफल! अब Attendance पेज पर वापस जाएँ।");
         } else {
-          document.getElementById("status").innerText =
-            "Attendance पेज से Scanner खोलें।";
+          setStatus("Attendance पेज से Scanner खोलें।");
         }
+      },
+      function(errorMessage) {
+        // QR न मिलने पर कैमरा लगातार स्कैन करता रहेगा।
       }
     );
-    document.getElementById("status").innerText = "Camera चालू है";
-  } catch (e) {
-    document.getElementById("status").innerText =
-      "Camera चालू नहीं हुआ: " + e;
+
+  } catch (error) {
+    setStatus("Camera Error: " + error);
+  } finally {
+    starting = false;
   }
 }
+
+async function restartScanner() {
+  if (starting) return;
+
+  try {
+    if (scanner && scanner.isScanning) {
+      await scanner.stop();
+    }
+  } catch (e) {}
+
+  scanned = false;
+  document.getElementById("reader").innerHTML = "";
+  scanner = null;
+
+  startScanner();
+}
+
 startScanner();
 </script>
 </body>
