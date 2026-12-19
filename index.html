@@ -6,9 +6,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Vande Kashee QR Scanner</title>
 
-  <script src="https://unpkg.com/html5-qrcode"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8"></script>
 
   <style>
+    * { box-sizing: border-box; }
+
     body {
       font-family: Arial, sans-serif;
       text-align: center;
@@ -21,43 +23,55 @@
 
     #reader {
       width: 100%;
-      max-width: 500px;
+      max-width: 600px;
       margin: 15px auto;
       background: white;
       border-radius: 12px;
       overflow: hidden;
     }
 
+    #reader video {
+      width: 100% !important;
+      object-fit: cover;
+    }
+
     #status {
       margin: 15px auto;
-      padding: 12px;
-      max-width: 450px;
+      padding: 14px;
+      max-width: 500px;
       background: white;
       border-radius: 8px;
       font-size: 16px;
+      line-height: 1.5;
     }
 
     button {
-      padding: 12px 20px;
+      padding: 13px 20px;
       background: #174ea6;
       color: white;
       border: 0;
       border-radius: 8px;
       font-size: 16px;
+      margin: 8px;
     }
   </style>
 </head>
 
 <body>
+
   <h2>Vande Kashee Attendance</h2>
-  <p>लैपटॉप पर दिख रहे QR Code को कैमरे के बॉक्स में रखें।</p>
+  <p>लैपटॉप पर दिख रहे QR Code को कैमरे के सामने रखें।</p>
 
   <div id="reader"></div>
+
   <div id="status">कैमरा शुरू हो रहा है...</div>
-  <button onclick="restartScanner()">Scanner दोबारा चालू करें</button>
+
+  <button onclick="restartScanner()">
+    Scanner दोबारा चालू करें
+  </button>
 
 <script>
-let scanner;
+let scanner = null;
 let scanned = false;
 let starting = false;
 
@@ -66,94 +80,156 @@ function setStatus(message) {
 }
 
 async function startScanner() {
+
   if (starting || scanned) return;
 
   starting = true;
 
   try {
+
+    if (typeof Html5Qrcode === "undefined") {
+      throw new Error("Scanner Library लोड नहीं हुई।");
+    }
+
     scanner = new Html5Qrcode("reader", {
       verbose: false,
       formatsToSupport: [
         Html5QrcodeSupportedFormats.QR_CODE
-      ],
-      experimentalFeatures: {
-        useBarCodeDetectorIfSupported: true
-      }
+      ]
     });
 
-    let cameras = await Html5Qrcode.getCameras();
+    const config = {
+      fps: 15,
+      aspectRatio: 1.0,
+      disableFlip: true
+    };
 
-    if (!cameras || cameras.length === 0) {
-      throw new Error("मोबाइल कैमरा नहीं मिला।");
+    setStatus("Back Camera चालू हो रहा है...");
+
+    try {
+
+      await scanner.start(
+        { facingMode: "environment" },
+        config,
+        onScanSuccess,
+        onScanError
+      );
+
+    } catch (firstError) {
+
+      setStatus("दूसरा Camera विकल्प खोजा जा रहा है...");
+
+      const cameras = await Html5Qrcode.getCameras();
+
+      if (!cameras || cameras.length === 0) {
+        throw new Error("मोबाइल कैमरा नहीं मिला।");
+      }
+
+      const camera =
+        cameras.find(c => /back|rear|environment/i.test(c.label))
+        || cameras[cameras.length - 1];
+
+      await scanner.start(
+        camera.id,
+        config,
+        onScanSuccess,
+        onScanError
+      );
     }
 
-    let camera =
-      cameras.find(c => /back|rear|environment/i.test(c.label))
-      || cameras[cameras.length - 1];
-
-    setStatus("कैमरा चालू है। QR Code खोजा जा रहा है...");
-
-    await scanner.start(
-      camera.id,
-      {
-        fps: 20,
-        qrbox: function(width, height) {
-          let size = Math.floor(Math.min(width, height) * 0.80);
-          return { width: size, height: size };
-        },
-        aspectRatio: 1,
-        disableFlip: false
-      },
-      async function(decodedText) {
-        if (scanned) return;
-
-        scanned = true;
-        setStatus("QR Scan सफल! Attendance पेज पर भेज रहे हैं...");
-
-        try {
-          await scanner.stop();
-        } catch (e) {}
-
-        if (window.opener && !window.opener.closed) {
-          window.opener.postMessage({
-            type: "VK_QR_SCAN",
-            token: decodedText
-          }, "*");
-
-          setStatus("Scan सफल! अब Attendance पेज पर वापस जाएँ।");
-        } else {
-          setStatus("Attendance पेज से Scanner खोलें।");
-        }
-      },
-      function(errorMessage) {
-        // QR न मिलने पर कैमरा लगातार स्कैन करता रहेगा।
-      }
+    setStatus(
+      "कैमरा चालू है। अब QR Code को कैमरे के सामने रखें।"
     );
 
   } catch (error) {
-    setStatus("Camera Error: " + error);
+
+    setStatus("Camera Error: " + error.message);
+
   } finally {
+
     starting = false;
+
+  }
+}
+
+function onScanError(error) {
+  // QR नहीं मिलने पर Scanner लगातार प्रयास करता रहेगा।
+}
+
+async function onScanSuccess(decodedText) {
+
+  if (scanned) return;
+
+  scanned = true;
+
+  setStatus("QR Scan सफल! Attendance पेज पर भेज रहे हैं...");
+
+  try {
+
+    if (scanner && scanner.isScanning) {
+      await scanner.stop();
+    }
+
+  } catch (error) {}
+
+  try {
+
+    if (window.opener && !window.opener.closed) {
+
+      window.opener.postMessage({
+        type: "VK_QR_SCAN",
+        token: decodedText
+      }, "*");
+
+      setStatus(
+        "Scan सफल! Attendance पेज पर वापस जाएँ।"
+      );
+
+    } else {
+
+      setStatus(
+        "QR Scan सफल हुआ, लेकिन Attendance पेज से कनेक्शन नहीं मिला।"
+      );
+
+    }
+
+  } catch (error) {
+
+    setStatus("डेटा भेजने में समस्या: " + error.message);
+
   }
 }
 
 async function restartScanner() {
+
   if (starting) return;
 
   try {
+
     if (scanner && scanner.isScanning) {
       await scanner.stop();
     }
-  } catch (e) {}
+
+  } catch (error) {}
 
   scanned = false;
-  document.getElementById("reader").innerHTML = "";
+
+  if (scanner) {
+    try {
+      scanner.clear();
+    } catch (error) {}
+  }
+
   scanner = null;
+
+  document.getElementById("reader").innerHTML = "";
 
   startScanner();
 }
 
 startScanner();
+
 </script>
+
 </body>
 </html>
